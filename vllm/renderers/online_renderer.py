@@ -60,6 +60,7 @@ from vllm.renderers.chat_utils import (
     has_non_text_content,
 )
 from vllm.renderers.hf import HfRenderer
+from vllm.renderers.inkling import InklingRenderer
 from vllm.renderers.inputs.preprocess import (
     extract_prompt_components,
     parse_model_prompt,
@@ -326,11 +327,30 @@ class OnlineRenderer:
     ) -> Parser:
         """Create a fresh parser with the caller's resolved template arguments."""
         assert self.parser is not None
+        parser_kwargs = {}
+        if (
+            isinstance(request, ChatCompletionRequest)
+            and isinstance(self.renderer, InklingRenderer)
+            and request.truncate_prompt_tokens is None
+            and request.kv_transfer_params is None
+            and not request.tools
+        ):
+            from vllm.reasoning.inkling_reasoning_parser import (
+                InklingParserReasoningAdapter,
+            )
+            from vllm.tool_parsers.inkling_tool_parser import InklingEngineToolParser
+
+            if (
+                self.parser.reasoning_parser_cls is InklingParserReasoningAdapter
+                and self.parser.tool_parser_cls in (None, InklingEngineToolParser)
+            ):
+                parser_kwargs["prompt_is_untruncated"] = True
         return self.parser(
             self.renderer.get_tokenizer(),
             request.tools,
             chat_template_kwargs=chat_template_kwargs,
             model_config=self.model_config,
+            **parser_kwargs,
         )
 
     async def render_chat(

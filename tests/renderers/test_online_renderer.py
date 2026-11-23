@@ -2,6 +2,8 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """OnlineRenderer tests for chat response roles and tool selection."""
 
+from unittest.mock import Mock
+
 import pytest
 
 from tests.config_utils import create_test_vllm_config
@@ -149,3 +151,29 @@ class TestEffectiveChatTools:
         assert not isinstance(result, ErrorResponse)
         _, (prompt,) = result
         assert tokenizer.decode(prompt["prompt_token_ids"]) == "empty"
+
+
+@pytest.mark.parametrize(
+    "request_kwargs, trusted",
+    [
+        ({}, True),
+        ({"truncate_prompt_tokens": -1}, False),
+        ({"kv_transfer_params": {}}, False),
+        ({"tools": _WEATHER_TOOLS}, False),
+    ],
+)
+def test_inkling_parser_prompt_provenance(request_kwargs, trusted):
+    from vllm.reasoning.inkling_reasoning_parser import InklingParserReasoningAdapter
+    from vllm.renderers.inkling import InklingRenderer
+    from vllm.tool_parsers.inkling_tool_parser import InklingEngineToolParser
+
+    online = Mock(spec=OnlineRenderer)
+    online.renderer = Mock(spec=InklingRenderer)
+    online.parser = Mock(
+        reasoning_parser_cls=InklingParserReasoningAdapter,
+        tool_parser_cls=InklingEngineToolParser,
+    )
+    online.model_config = Mock()
+    request = _make_tool_request(**request_kwargs)
+    OnlineRenderer.make_parser(online, request, {"reasoning_effort": "none"})
+    assert online.parser.call_args.kwargs.get("prompt_is_untruncated", False) is trusted
